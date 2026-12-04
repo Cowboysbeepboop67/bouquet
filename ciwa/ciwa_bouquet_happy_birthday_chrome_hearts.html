@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>† happy birthday ciwa †</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+  body {
+    background:
+      radial-gradient(ellipse at 50% 108%, rgba(120, 0, 50, .30) 0%, rgba(0, 0, 0, 0) 55%),
+      radial-gradient(ellipse at 50% 42%, #140a1e 0%, #060309 58%, #000 100%);
+  }
+  canvas { position: relative; display: block; width: 100vw; height: 100vh; touch-action: none; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+  body::after {
+    content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 2;
+    background:
+      radial-gradient(ellipse at center, rgba(0,0,0,0) 55%, rgba(0,0,0,.7) 100%),
+      repeating-linear-gradient(to bottom, rgba(0,0,0,0) 0 2px, rgba(0,0,0,.16) 3px 4px);
+  }
+  #hint {
+    position: fixed; right: 14px; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); z-index: 3;
+    color: #55535f; font: 12px ui-monospace, Menlo, Consolas, monospace;
+    user-select: none; pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint">YAW</div>
+
+<script>
+(() => {
+  /* ================= EDIT DI SINI ================= */
+  const MESSAGE     = "happy birthday ciwa ♥";      // tulisan di bawah (ngetik satu-satu)
+  const SIGNATURE   = "†YAW HEHE†";
+  const GLOW        = true;             // glow putih tipis (matiin kalo ngelag)
+  const INTRO_SPEED = 1;                // 2 = 2x lebih cepet, 0.5 = slow-mo
+  /* ================================================= */
+
+  const canvas = document.getElementById("c");
+  const ctx = canvas.getContext("2d");
+  if (GLOW) canvas.style.filter = "drop-shadow(0 0 5px rgba(215, 170, 255, .32))";
+
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const norm  = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0]/l, v[1]/l, v[2]/l]; };
+  const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+  const eOutCubic = x => 1 - Math.pow(1 - x, 3);
+  const eOutBack  = x => { const c1 = 1.25, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
+  function mulberry32(a) {
+    return function () {
+      a |= 0; a = a + 0x6D2B79F5 | 0;
+      let t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+
+  // ---------- warna: chrome silver, hitam, pink e-girl, merah gelap, air ----------
+  // (key lama dipake lagi: ghost = silver, bone = pink, ash = steel, ink = hitam, smoke = merah gelap)
+  const PAL = {
+    ghost: { petal: [232, 236, 247], center: [255,  60, 140] },
+    bone:  { petal: [248,  78, 154], center: [ 40,   0,  24] },
+    ash:   { petal: [150, 158, 180], center: [ 25,  10,  35] },
+    ink:   { petal: [ 56,  52,  72], center: [235, 235, 248] },
+    smoke: { petal: [182,  12,  52], center: [ 30,   0,  10] },
+  };
+  const LIP        = [255, 70, 150];
+  const WATER      = [150, 215, 255];
+  const HBDC       = [255, 200, 230];
+  const POOL       = [48, 78, 120];
+  const LEAF_GREEN = [46, 50, 62];
+  const STEM_GREEN = [74, 78, 92];
+  const PAPER      = [66, 50, 96];
+  const RIBBON     = [255, 70, 150];
+  const BG = [5, 3, 9];
+
+  // t: r = mawar, p = plumeria, o = orchid
+  const FLOWERS = [
+    { p: [ 0.0, 2.2,  0.1], d: [ 0.00, 1.0,  0.45], R: 1.00, pal: "ghost", k: 6, t: "r" },
+    { p: [-1.9, 1.7,  0.2], d: [-0.55, 0.8,  0.45], R: 1.05, pal: "ghost", k: 5, t: "p" },
+    { p: [ 1.9, 1.6,  0.1], d: [ 0.55, 0.8,  0.45], R: 0.95, pal: "ink",   k: 5, t: "r" },
+    { p: [-3.1, 0.3,  0.1], d: [-1.00, 0.35, 0.35], R: 1.00, pal: "ghost", k: 5, t: "o" },
+    { p: [ 3.1, 0.4,  0.0], d: [ 1.00, 0.35, 0.35], R: 1.00, pal: "ink",   k: 5, t: "o" },
+    { p: [-1.3, 0.3,  1.3], d: [-0.35, 0.35, 1.0 ], R: 0.85, pal: "ink",   k: 6, t: "r" },
+    { p: [ 1.3, 0.2,  1.35],d: [ 0.35, 0.35, 1.0 ], R: 0.90, pal: "bone",  k: 5, t: "p" },
+    { p: [ 0.0, 0.9,  1.5], d: [ 0.00, 0.5,  1.0 ], R: 0.80, pal: "ghost", k: 6, t: "r" },   // tetes darah jatuh dari sini
+    { p: [-1.2, 1.5, -1.3], d: [-0.35, 0.6, -1.0 ], R: 0.95, pal: "ash",   k: 5, t: "p" },
+    { p: [ 1.3, 1.4, -1.3], d: [ 0.35, 0.6, -1.0 ], R: 1.00, pal: "bone",  k: 5, t: "o" },
+    { p: [ 0.0, 0.4, -1.6], d: [ 0.00, 0.4, -1.0 ], R: 0.85, pal: "smoke", k: 5, t: "r" },
+  ];
+  // bentuk orchid: [sudut, lebar, panjang] -> 2 sayap, 1 sepal atas, 2 sepal bawah, bibir
+  const ORCH = [[.15,.6,1],[Math.PI-.15,.6,1],[Math.PI/2,.32,.8],[-Math.PI/2-.6,.3,.72],[-Math.PI/2+.6,.3,.72],[-Math.PI/2,.2,.5]];
+
+  const RAMPS = [".,:;=+*o#%@", "-=+*#%", "=:-+", "-=+*o%@", "·:oO0", "HBD", "·-~≈"];  // bunga, daun, batang, kertas, air, huruf, kolam
+  const OFF = [[0,0,0],[1,0,0],[-1,0,0],[0,0,1],[0,0,-1],[0,1,0],[0,-1.2,0]];
+  // tetes air: a = titik gantung di kelopak, per = lama siklus, off = delay mulai
+  const DROPS = [
+    { a: [ 0.0,  0.36, 2.27], per: 6.1, off: 0.0 },
+    { a: [ 1.5, -0.70, 1.98], per: 5.3, off: 1.7 },
+    { a: [ 3.0, -0.35, 0.25], per: 6.7, off: 3.1 },
+    { a: [-3.0, -0.35, 0.20], per: 5.9, off: 4.4 },
+    { a: [-1.5, -0.45, 2.00], per: 9.0, off: 2.2, hbd: true },   // tetes "HBD" kecil
+  ];
+  const RING = 18, SLOT = 7 + 6 + 2 * RING, FLOOR_Y = -4.5;
+  const DYNCH = [];
+  let P, NRM, KIND, CR, CG, CB, SH, AX, G0, GD, UU, COUNT = 0, INTRO_TOTAL = 5, DYN0 = 0;
+
+  function build(D) {
+    const rnd = mulberry32(2026);
+    const px = [], py = [], pz = [], nx = [], ny = [], nz = [];
+    const kd = [], cr = [], cg = [], cb = [], sh = [];
+    const ax = [], ay = [], az = [], g0 = [], gd = [], uu = [];
+    let total = 0;
+    const ZERO = [0, 0, 0];
+
+    const add = (p, n, k, c, s, a, t0, dur, u) => {
+      px.push(p[0]); py.push(p[1]); pz.push(p[2]);
+      nx.push(n[0]); ny.push(n[1]); nz.push(n[2]);
+      kd.push(k); cr.push(c[0]); cg.push(c[1]); cb.push(c[2]); sh.push(s);
+      ax.push(a[0]); ay.push(a[1]); az.push(a[2]);
+      g0.push(t0); gd.push(dur); uu.push(u);
+    };
+
+    FLOWERS.forEach((f, fi) => {
+      const stemStart = 0.25 + fi * 0.13, stemDur = 1.6;
+      const bloomStart = stemStart + stemDur - 0.15, bloomDur = 1.5;
+      total = Math.max(total, bloomStart + bloomDur);
+
+      const d = norm(f.d);
+      const ref = Math.abs(d[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+      const u = norm(cross(ref, d));
+      const v = cross(d, u);
+      const pal = PAL[f.pal];
+      const n = Math.floor(f.R * f.R * 1100 * D);
+      const depth = f.R * (f.t === "r" ? 0.55 : f.t === "p" ? 0.4 : 0.22);
+
+      for (let i = 0; i < n; i++) {
+        const rr = Math.sqrt((i + 0.5) / n);
+        const th = i * 2.399963;
+        const ct = Math.cos(th), st = Math.sin(th);
+        let edge, s, c = rr < 0.2 ? pal.center : pal.petal;
+        if (f.t === "r") {                                   // mawar: mangkok berlapis
+          edge = 1 + 0.16 * Math.cos(f.k * th);
+          s = 0.78 + 0.25 * Math.cos(f.k * th + rr * 9);
+        } else if (f.t === "p") {                            // plumeria: 5 kelopak miring berputar (pinwheel)
+          const a = 5 * th + rr * 2.6;
+          edge = 1 + 0.26 * Math.cos(a);
+          s = 0.7 + 0.32 * Math.cos(a + 1.0);
+          if (rr < 0.16) c = pal.center;
+        } else {                                             // orchid: 2 sayap lebar + sepal + bibir
+          edge = 0.3;
+          for (const l of ORCH) {
+            const dd = Math.abs(Math.atan2(Math.sin(th - l[0]), Math.cos(th - l[0])));
+            edge = Math.max(edge, l[2] * Math.exp(-((dd / l[1]) * (dd / l[1]))));
+          }
+          s = 0.8 + 0.2 * Math.cos(9 * th) + 0.15 * rr;
+          const dl = Math.abs(Math.atan2(Math.sin(th + Math.PI / 2), Math.cos(th + Math.PI / 2)));
+          c = rr < 0.12 ? pal.center : (dl < 0.3 && rr < 0.5 ? LIP : pal.petal);
+        }
+        const r = f.R * rr * edge;
+        const h = depth * Math.pow(rr, 1.7);
+        const slope = depth * 1.7 * Math.pow(rr, 0.7) / f.R;
+        const rad = [u[0]*ct + v[0]*st, u[1]*ct + v[1]*st, u[2]*ct + v[2]*st];
+        const p = [
+          f.p[0] + rad[0]*r + d[0]*h,
+          f.p[1] + rad[1]*r + d[1]*h,
+          f.p[2] + rad[2]*r + d[2]*h,
+        ];
+        const nrm = norm([d[0] - rad[0]*slope, d[1] - rad[1]*slope, d[2] - rad[2]*slope]);
+        if (rr > 0.9) s *= 1.12;
+        add(p, nrm, 0, c, s, f.p, bloomStart, bloomDur, -1);
+      }
+
+      // batang
+      const p0 = [f.p[0] - d[0]*depth*0.5, f.p[1] - d[1]*depth*0.5, f.p[2] - d[2]*depth*0.5];
+      const p2 = [(rnd() - 0.5) * 0.36, -4.4, (rnd() - 0.5) * 0.36];
+      const p1 = [p0[0] * 0.45, -1.3, p0[2] * 0.45];
+      const m = Math.floor(400 * D);
+      for (let j = 0; j < m; j++) {
+        const t = j / (m - 1), q = 1 - t;
+        const a = rnd() * 6.283, w = 0.05 * Math.sqrt(rnd());
+        const p = [
+          q*q*p0[0] + 2*q*t*p1[0] + t*t*p2[0] + Math.cos(a) * w,
+          q*q*p0[1] + 2*q*t*p1[1] + t*t*p2[1],
+          q*q*p0[2] + 2*q*t*p1[2] + t*t*p2[2] + Math.sin(a) * w,
+        ];
+        const nn = norm([rnd() - 0.5, rnd() - 0.5, rnd() - 0.5]);
+        const gcol = [STEM_GREEN[0] + rnd()*25, STEM_GREEN[1] + rnd()*35, STEM_GREEN[2] + rnd()*25];
+        add(p, nn, 2, gcol, 1, ZERO, stemStart, stemDur, 1 - t);
+      }
+    });
+
+    // daun
+    for (let k = 0; k < 14; k++) {
+      const al = k * (Math.PI * 2 / 14) + (rnd() - 0.5) * 0.4;
+      const a = norm([Math.cos(al), 0.25 + rnd() * 0.45, Math.sin(al)]);
+      const base = [Math.cos(al) * 0.5, -0.55 + rnd() * 0.3, Math.sin(al) * 0.5];
+      const b = norm(cross(a, [0, 1, 0]));
+      const nrm = cross(a, b);
+      const L = 1.9 + rnd() * 0.8, Wm = 0.42 + rnd() * 0.2;
+      const n = Math.floor(L * Wm * 1000 * D);
+      const g = [LEAF_GREEN[0] + rnd()*30, LEAF_GREEN[1] + rnd()*40, LEAF_GREEN[2] + rnd()*30];
+      const t0 = 1.3 + k * 0.09, dur = 1.3;
+      total = Math.max(total, t0 + dur);
+      for (let i = 0; i < n; i++) {
+        const s = rnd() * L, e = s / L;
+        const wmax = Wm * Math.pow(Math.sin(Math.PI * Math.min(0.999, e * 0.95 + 0.02)), 0.8);
+        const w = (rnd() * 2 - 1) * wmax;
+        const cup = 0.25 * (w / Wm) * (w / Wm);
+        const p = [
+          base[0] + a[0]*s + b[0]*w + nrm[0]*cup,
+          base[1] + a[1]*s + b[1]*w + nrm[1]*cup - 0.25 * e * e * L,
+          base[2] + a[2]*s + b[2]*w + nrm[2]*cup,
+        ];
+        add(p, nrm, 1, g, Math.abs(w) < 0.03 ? 0.6 : 0.85 + 0.3 * e, base, t0, dur, -1);
+      }
+    }
+
+    // kertas pembungkus + pita putih
+    const nP = Math.floor(7000 * D);
+    total = Math.max(total, 2.1);
+    for (let i = 0; i < nP; i++) {
+      const t = Math.pow(rnd(), 0.75);
+      const y = -3.4 + t * 2.5;
+      const th = rnd() * Math.PI * 2;
+      const slopeR = 1.37 * 1.2 * Math.pow(t, 0.2) / 2.5;
+      const r = (0.18 + 1.37 * Math.pow(t, 1.2)) * (1 + 0.1 * Math.sin(8 * th));
+      const nrm = norm([Math.cos(th), -slopeR, Math.sin(th)]);
+      let s = 0.85 + 0.25 * Math.sin(8 * th);
+      if (t > 0.95) s *= 1.15;
+      const ribbon = t > 0.5 && t < 0.6;
+      add([r * Math.cos(th), y, r * Math.sin(th)], nrm, 3, ribbon ? RIBBON : PAPER,
+          ribbon ? 1 : s, ZERO, 0.1, 2.0, t);
+    }
+
+    // kolam air di bawah (berkilau, melebar pas intro)
+    const nW = Math.floor(1500 * D);
+    total = Math.max(total, 2.2);
+    for (let i = 0; i < nW; i++) {
+      const rr = 3.7 * Math.sqrt(rnd()), th = rnd() * 6.2832;
+      add([rr * Math.cos(th), -4.5, rr * Math.sin(th)], [0, 1, 0], 6, POOL, 0.95, [0, -4.5, 0], 0.3, 1.8, -1);
+    }
+
+    // charm salib gothic (silver) + hati pink, gantung di pita
+    const CY = -2.3, CZ = 0.98, CA = [0, CY, CZ];
+    total = Math.max(total, 3.6);
+    const cadd = (x, y, z, sc, colr) => {
+      const k = rnd() * 30;
+      add([x, CY + y, CZ + z], [0, 0, 1], 0, colr || [215 + k, 220 + k, 235 + k * 0.6], sc, CA, 2.6, 1.0, -1);
+    };
+    for (let j = 0; j < 10; j++) add([0, -2.0 - 0.3 * j / 9, 0.86 + 0.12 * j / 9], [0, 0, 1], 0, [200, 205, 222], 1, CA, 2.6, 1.0, -1);
+    for (let i = 0; i < 260; i++) cadd((rnd() - 0.5) * 0.13, -rnd(), (rnd() - 0.5) * 0.05, 1.1);
+    for (let i = 0; i < 170; i++) cadd((rnd() - 0.5) * 0.62, -0.33 + (rnd() - 0.5) * 0.13, (rnd() - 0.5) * 0.05, 1.1);
+    [[0, 0, 0, 1], [0, -1, 0, -1], [-0.31, -0.33, -1, 0], [0.31, -0.33, 1, 0]].forEach(([ex, ey, dx, dy]) => {
+      for (let j = 0; j < 3; j++) {                       // ujung trefoil ala fleur
+        const ang = (j - 1) * 0.9, rad = j === 1 ? 0.09 : 0.07;
+        const ux = dx * Math.cos(ang) - dy * Math.sin(ang), uy = dx * Math.sin(ang) + dy * Math.cos(ang);
+        for (let q = 0; q < 40; q++) {
+          const a = rnd() * 6.283, w = rad * Math.sqrt(rnd());
+          cadd(ex + ux * 0.07 + Math.cos(a) * w, ey + uy * 0.07 + Math.sin(a) * w, (rnd() - 0.5) * 0.05, 1.2);
+        }
+      }
+    });
+    for (let q = 0; q < 160; q++) {                       // hati di tengah salib
+      const a = rnd() * 6.283, rr = Math.sqrt(rnd());
+      const hx = 16 * Math.pow(Math.sin(a), 3);
+      const hy = 13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a);
+      cadd(hx * rr * 0.008, -0.33 + hy * rr * 0.008, 0.045, 1.15, [255, 40 + rnd() * 30, 110 + rnd() * 20]);
+    }
+
+    // titik dinamis buat tetes air + riak (posisinya diupdate tiap frame)
+    DYN0 = px.length;
+    DROPS.forEach(D => {
+      for (let k = 0; k < SLOT; k++) {
+        const txt = D.hbd && k < 3;
+        const nn = k > 0 && k < 7 ? norm(OFF[k]) : [0, 0, 1];
+        DYNCH[px.length] = txt ? "HBD"[k] : "";
+        add([0, 1e4, 0], nn, txt ? 5 : 4, txt ? HBDC : WATER, 1, ZERO, 0, 0.001, -1);
+      }
+    });
+
+    COUNT = px.length;
+    INTRO_TOTAL = total;
+    P = new Float32Array(COUNT * 3);
+    NRM = new Float32Array(COUNT * 3);
+    AX = new Float32Array(COUNT * 3);
+    KIND = Uint8Array.from(kd);
+    CR = Uint8Array.from(cr); CG = Uint8Array.from(cg); CB = Uint8Array.from(cb);
+    SH = Float32Array.from(sh);
+    G0 = Float32Array.from(g0); GD = Float32Array.from(gd); UU = Float32Array.from(uu);
+    for (let i = 0; i < COUNT; i++) {
+      P[i*3] = px[i]; P[i*3+1] = py[i]; P[i*3+2] = pz[i];
+      NRM[i*3] = nx[i]; NRM[i*3+1] = ny[i]; NRM[i*3+2] = nz[i];
+      AX[i*3] = ax[i]; AX[i*3+1] = ay[i]; AX[i*3+2] = az[i];
+    }
+  }
+
+  // ---------- tetes air: menggantung -> jatuh -> riak melebar, ulang terus ----------
+  function updateDrops(ct) {
+    for (let i = DYN0; i < COUNT; i++) P[i*3+1] = 1e4;
+    if (ct < 0) return;
+    DROPS.forEach((D, di) => {
+      const b = DYN0 + di * SLOT, A = D.a, c0 = ct - D.off;
+      if (c0 < 0) return;
+      const cc = c0 % D.per, HANG = D.hbd ? 2.0 : 2.4;
+      const fall = Math.sqrt(2 * (A[1] - 0.12 - FLOOR_Y) / 14);
+      const put = (k, x, y, z, sh) => { const i = b + k, o = i * 3; P[o] = x; P[o+1] = y; P[o+2] = z; SH[i] = sh; };
+      let y = A[1], tail = 0, grow = 1;
+      if (cc < HANG) { const q = cc / HANG; grow = eOutCubic(q); y = A[1] - 0.12 * q * q; }
+      else if (cc < HANG + fall) { const t = cc - HANG; y = A[1] - 0.12 - 7 * t * t; tail = Math.min(1.2, 14 * t * 0.09); }
+      else {
+        const ts = cc - HANG - fall;
+        if (ts < 1.8) for (let r = 0; r < 2; r++) {      // dua riak berlapis
+          const rs = (ts - r * 0.35) * 0.9;
+          if (rs <= 0.02) continue;
+          const f = clamp(1 - (ts - r * 0.35) / 1.5, 0, 1);
+          for (let j = 0; j < RING; j++) {
+            const a = j * (6.2832 / RING) + r;
+            put(13 + r * RING + j, A[0] + rs * Math.cos(a), FLOOR_Y + 0.06, A[2] + rs * Math.sin(a), 1.2 * f);
+          }
+        }
+        return;
+      }
+      const R = (D.hbd ? 0.1 : 0.2) * grow;
+      if (D.hbd) { const sp = 0.24 * grow; for (let k = 0; k < 3; k++) put(k, A[0], y + sp * (1 - k), A[2], 1.1 * grow + 0.2); }
+      else for (let k = 0; k < 7; k++) put(k, A[0] + OFF[k][0] * R, y + OFF[k][1] * R, A[2] + OFF[k][2] * R, 1.25);
+      if (tail > 0) for (let j = 0; j < 6; j++) put(7 + j, A[0], y + (D.hbd ? 0.4 : R * 1.2) + (j + 1) * tail / 6, A[2], 0.62 - j * 0.08);
+    });
+  }
+
+  // ---------- layar & grid karakter ----------
+  let W, H, dpr, fs, cw, ch, cols, rows, cells, kx, ky, FONT, tsc = 1, TOP = 7;
+  let zbuf, win, chr, col;
+  const CAM = 22, YC = -0.6;
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = W * dpr; canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    fs = clamp(Math.min(H / (66 * 1.08), W / (100 * 0.6)), 7, 22);
+    FONT = `bold ${fs}px ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace`;
+    ctx.font = FONT;
+    cw = ctx.measureText("M").width;
+    ch = fs * 1.08;
+    cols = Math.floor(W / cw);
+    rows = Math.floor(H / ch);
+
+    tsc = 1;                                      // HBD tetap compact di semua ukuran layar
+    TOP = 5 * tsc + 2;                              // baris di atas yang dipake judul
+    ky = Math.min((rows - 9 - TOP) / 8.2, (cols - 6) / (9.6 * ch / cw));
+    kx = ky * ch / cw;
+
+    cells = cols * rows;
+    zbuf = new Float32Array(cells);
+    win = new Int32Array(cells);
+    chr = new Array(cells);
+    col = new Int32Array(cells);
+
+    build(clamp(Math.pow(rows / 66, 2), 0.6, 3));
+  }
+
+  // ---------- partikel gothic ----------
+  const rgb = (r, g, b) => (r << 16) | (g << 8) | b;
+  const HEART_COLS = [0xff2d86, 0xe8e4f0, 0xb48cff, 0xffffff, 0xc0143c];
+  const hearts = Array.from({ length: 18 }, (_, i) => ({
+    x: Math.random(), y: Math.random(),
+    v: 0.03 + Math.random() * 0.05,
+    ph: Math.random() * 6.28,
+    c: HEART_COLS[i % HEART_COLS.length],
+    ch: i % 4 === 0 ? "♥" : (i % 4 === 2 ? "♡" : "†"),
+    appear: 1.2 + Math.random() * 3.5,
+  }));
+  const SPARK_CHARS = ["✦", "✧", "·", "+", "*", "†", "·"];
+  const SPARK_COLS = [[255, 255, 255], [200, 190, 235], [255, 90, 170], [170, 120, 255]];
+  const sparks = Array.from({ length: 50 }, () => ({
+    x: Math.random(), y: Math.random(),
+    ph: Math.random() * 6.28, sp: 1.5 + Math.random() * 2.5,
+    ch: SPARK_CHARS[Math.floor(Math.random() * SPARK_CHARS.length)],
+    c: SPARK_COLS[Math.floor(Math.random() * SPARK_COLS.length)],
+  }));
+  const PETAL_COLS = [0xe8e4ee, 0xff5aa5, 0x8a8896, 0xb48cff];
+  const petals = Array.from({ length: 26 }, () => ({
+    x: Math.random(), y: Math.random(),
+    v: 0.035 + Math.random() * 0.05,
+    ph: Math.random() * 6.28,
+    ch: [",", "`", ";", "."][Math.floor(Math.random() * 4)],
+    c: PETAL_COLS[Math.floor(Math.random() * PETAL_COLS.length)],
+    appear: 2.5 + Math.random() * 3,
+  }));
+
+  // ---------- kontrol ----------
+  let angle = 0.5, tilt = 0.15, autoRotate = true, dragging = false, lx = 0, ly = 0, T = 0;
+  let introT = 0, introDone = false;
+  canvas.addEventListener("pointerdown", e => {
+    dragging = true; lx = e.clientX; ly = e.clientY;
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener("pointermove", e => {
+    if (!dragging) return;
+    angle += (e.clientX - lx) * 0.01;
+    tilt = clamp(tilt + (e.clientY - ly) * 0.004, -0.2, 0.6);
+    lx = e.clientX; ly = e.clientY;
+  });
+  const stopDrag = () => { dragging = false; };
+  canvas.addEventListener("pointerup", stopDrag);
+  canvas.addEventListener("pointercancel", stopDrag);
+  canvas.addEventListener("dblclick", () => { autoRotate = !autoRotate; });
+  window.addEventListener("keydown", e => {
+    if (e.key === "r" || e.key === "R") { introT = 0; introDone = false; }
+  });
+
+  // ---------- musik: Everybody Here Wants You ----------
+  // Letakkan file "everybody-here-wants-you.mp3" di folder yang sama dengan HTML.
+  let musicOn = false;
+  const song = new Audio("everybody-here-wants-you.mp3");
+  song.loop = true;
+  song.preload = "auto";
+  song.volume = 0.72;
+
+  function startMusic() {
+    if (musicOn) return;
+    song.play().then(() => {
+      musicOn = true;
+    }).catch(() => {
+      // Browser mungkin menahan autoplay sampai ada interaksi pengguna.
+    });
+  }
+
+  startMusic();
+  ["pointerup", "touchend", "click", "keydown"].forEach(ev =>
+    window.addEventListener(ev, startMusic, { passive: true })
+  );
+
+  // ---------- judul HAPPY BIRTHDAY ascii yang gerak ----------
+  const TITLE = "HAPPY BIRTHDAY!!";
+  const GLYPHS = {
+    H:["X.X","X.X","XXX","X.X","X.X"],
+    A:[".X.","X.X","XXX","X.X","X.X"],
+    P:["XX.","X.X","XX.","X..","X.."],
+    Y:["X.X","X.X",".X.",".X.",".X."],
+    B:["XX.","X.X","XX.","X.X","XX."],
+    I:["XXX",".X.",".X.",".X.","XXX"],
+    R:["XX.","X.X","XX.","X.X","X.X"],
+    T:["XXX",".X.",".X.",".X.",".X."],
+    D:["XX.","X.X","X.X","X.X","XX."],
+    '!':[".X.",".X.",".X.","...",".X."]
+  };
+  const TR = "+*o#%@";
+  function putTitle(t) {
+    const sx = 1, sy = 1, gap = 1, wordGap = 3;
+    let titleWidth = 0;
+    for (const ch of TITLE) titleWidth += ch === " " ? wordGap : 3 + gap;
+    titleWidth -= gap;
+    const c0 = ((cols - titleWidth) / 2) | 0;
+    const glitch = (t % 5) < 0.18, sweepX = (t * 22) % (cols + 60) - 30;
+    let cursor = c0, letterIndex = 0;
+    for (const ch of TITLE) {
+      if (ch === " ") { cursor += wordGap; continue; }
+      const glyph = GLYPHS[ch];
+      const rev = clamp((introT - 0.35 - letterIndex * 0.11) / 0.9, 0, 1);
+      if (glyph && rev > 0) {
+        for (let pass = 0; pass < 2; pass++) {
+          for (let py = 0; py < 5; py++) for (let px = 0; px < 3; px++) {
+            if (glyph[py][px] !== "X") continue;
+            const R = 1 + py * sy;
+            let C = cursor + px * sx;
+            const gs = glitch && (R * 7 + Math.floor(t * 30)) % 4 === 0;
+            if (gs) C += R % 2 ? 1 : -1;
+            const rr = R + (pass ? 0 : 1), cc = C + (pass ? 0 : 1);
+            if (cc < 0 || cc >= cols || rr < 0 || rr >= rows) continue;
+            const idx = rr * cols + cc;
+            if (!pass) { chr[idx] = ":"; col[idx] = 0x7a1040; continue; }
+            const hh = (((R * 73856093) ^ (C * 19349663) ^ (Math.floor(t * 20) * 83492791)) >>> 0) / 4294967296;
+            if (hh > rev) { chr[idx] = "01#%@*+x†"[Math.floor(hh * 9) % 9]; col[idx] = 0x7a52c8; continue; }
+            const w = 0.5 + 0.5 * Math.sin(t * 3.2 - C * 0.22 + R * 0.6 + letterIndex * 1.3);
+            const sw = Math.exp(-((C - sweepX) * (C - sweepX)) / 60);
+            chr[idx] = TR[Math.min(TR.length - 1, Math.floor(w * TR.length))];
+            col[idx] = gs ? 0xff3aa0 : rgb(Math.min(255, 170 + 60 * w + 70 * sw) | 0, Math.min(255, 176 + 60 * w + 70 * sw) | 0, Math.min(255, 205 + 40 * w + 50 * sw) | 0);
+          }
+        }
+      }
+      cursor += 3 + gap;
+      letterIndex++;
+    }
+  }
+
+  // ---------- render ----------
+  const L1 = norm([-0.35, 0.65, 0.7]);
+  const L2 = norm([0.7, -0.1, 0.5]);
+
+  function putText(str, row, color, shown) {
+    const start = Math.floor((cols - str.length) / 2);
+    for (let i = 0; i < Math.min(str.length, shown); i++) {
+      const c = start + i;
+      if (c < 0 || c >= cols || row < 0 || row >= rows) continue;
+      const idx = row * cols + c;
+      chr[idx] = str[i]; col[idx] = color;
+    }
+  }
+
+  const blend = (c, a) => rgb(
+    (BG[0] + (c[0] - BG[0]) * a) | 0,
+    (BG[1] + (c[1] - BG[1]) * a) | 0,
+    (BG[2] + (c[2] - BG[2]) * a) | 0);
+
+  function render(t, dt) {
+    const cA = Math.cos(angle), sA = Math.sin(angle);
+    const cT = Math.cos(tilt),  sT = Math.sin(tilt);
+    const cxm = cols / 2, cym = (rows - 5 + TOP) / 2;
+
+    updateDrops(introT - (INTRO_TOTAL - 0.4));
+    zbuf.fill(-1e9); win.fill(-1); chr.fill(""); col.fill(0);
+
+    for (let i = 0; i < COUNT; i++) {
+      let x = P[i*3], y = P[i*3+1], z = P[i*3+2];
+
+      if (!introDone) {
+        const el = introT - G0[i];
+        if (el <= 0) continue;
+        const e = el >= GD[i] ? 1 : el / GD[i];
+        const u = UU[i];
+        if (u >= 0) {
+          if (u > eOutCubic(e)) continue;
+        } else {
+          const s = KIND[i] === 0 ? eOutBack(e) : eOutCubic(e);
+          const a0 = AX[i*3], a1 = AX[i*3+1], a2 = AX[i*3+2];
+          x = a0 + (x - a0) * s; y = a1 + (y - a1) * s; z = a2 + (z - a2) * s;
+        }
+      }
+
+      const x1 = x * cA + z * sA, z1 = -x * sA + z * cA;
+      const y2 = y * cT - z1 * sT, z2 = y * sT + z1 * cT;
+      const s = CAM / (CAM - z2);
+      const c = Math.round(cxm + x1 * s * kx);
+      const r = Math.round(cym - (y2 - YC) * s * ky);
+      if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
+      const idx = r * cols + c;
+      if (z2 > zbuf[idx]) { zbuf[idx] = z2; win[idx] = i; }
+    }
+
+    for (let idx = 0; idx < cells; idx++) {
+      const i = win[idx];
+      if (i < 0) continue;
+      const nx0 = NRM[i*3], ny0 = NRM[i*3+1], nz0 = NRM[i*3+2];
+      const nx1 = nx0 * cA + nz0 * sA, nz1 = -nx0 * sA + nz0 * cA;
+      const ny2 = ny0 * cT - nz1 * sT, nz2 = ny0 * sT + nz1 * cT;
+      const l1 = Math.abs(nx1 * L1[0] + ny2 * L1[1] + nz2 * L1[2]);
+      const l2 = Math.abs(nx1 * L2[0] + ny2 * L2[1] + nz2 * L2[2]);
+      const cue = clamp(0.72 + 0.3 * (zbuf[idx] / 4 + 0.5), 0.55, 1.05);
+      const hsh = (Math.imul(i, 2654435761) >>> 0) / 4294967296;
+      let b = (0.25 + 0.75 * l1) * SH[i] * cue + (hsh - 0.5) * 0.18;
+      b = clamp(b, 0, 0.999);
+      const kd = KIND[i];
+      if (kd === 6) b = clamp(b + 0.28 * Math.sin(t * 1.8 + hsh * 40), 0, 0.999);   // air berkilau
+      const rp = RAMPS[kd];
+      chr[idx] = kd === 5 ? DYNCH[i] : rp[Math.floor(b * rp.length)];
+
+      const drop = kd === 4 || kd === 5;
+      const m = drop ? 1.05 : 0.6 + 0.6 * b;
+      const rim = drop ? 0 : l2 * l2 * l2;
+      const spec = !drop && b > 0.8 ? (b - 0.8) * 4.5 : 0;
+      const hl = drop && b > 0.6 ? (b - 0.6) * 220 : 0;                           // kilau tetes air
+      const r  = Math.min(255, CR[i] * m + rim * 110 + spec * 90 + hl) | 0;
+      const g  = Math.min(255, CG[i] * m + rim * 110 + spec * 90 + hl) | 0;
+      const bl = Math.min(255, CB[i] * m + rim * 115 + spec * 90 + hl) | 0;
+      col[idx] = (r << 16) | (g << 8) | bl;
+    }
+
+    for (const p of petals) {
+      p.y += p.v * dt;
+      if (p.y > 1.05) { p.y = -0.05; p.x = Math.random(); }
+      if (introT < p.appear) continue;
+      const c = Math.floor((p.x + 0.02 * Math.sin(t * 0.8 + p.ph)) * cols);
+      const r = Math.floor(p.y * rows);
+      if (c < 0 || c >= cols || r < 0 || r >= rows - 4) continue;
+      const idx = r * cols + c;
+      if (win[idx] < 0 && chr[idx] === "") { chr[idx] = p.ch; col[idx] = p.c; }
+    }
+
+    for (const h of hearts) {
+      h.y -= h.v * dt;
+      if (h.y < -0.05) { h.y = 1.05; h.x = Math.random(); }
+      if (introT < h.appear) continue;
+      const c = Math.floor((h.x + 0.012 * Math.sin(t + h.ph)) * cols);
+      const r = Math.floor(h.y * rows);
+      if (c < 0 || c >= cols || r < 0 || r >= rows - 4) continue;
+      const idx = r * cols + c;
+      if (win[idx] < 0 && chr[idx] === "") { chr[idx] = h.ch; col[idx] = h.c; }
+    }
+
+    const sparkFade = clamp((introT - 0.8) / 2.5, 0, 1);
+    for (const s of sparks) {
+      const a = (0.5 + 0.5 * Math.sin(t * s.sp + s.ph)) * sparkFade;
+      if (a < 0.25) continue;
+      const c = Math.floor(s.x * cols), r = Math.floor(s.y * rows);
+      if (r >= rows - 4) continue;
+      const idx = r * cols + c;
+      if (win[idx] < 0 && chr[idx] === "") { chr[idx] = s.ch; col[idx] = blend(s.c, a); }
+    }
+
+    const typeStart = INTRO_TOTAL - 0.7;
+    const msgShown = clamp(Math.floor((introT - typeStart) * 9), 0, MESSAGE.length);
+    const sigShown = clamp(Math.floor((introT - typeStart - MESSAGE.length / 9 - 0.3) * 14), 0, SIGNATURE.length);
+    putTitle(t);
+    putText(MESSAGE, rows - 3, 0xff4fa0, msgShown);
+    putText(SIGNATURE, rows - 2, 0x8a78b0, sigShown);
+    if (!musicOn && introT > 1.5 && Math.floor(t * 1.6) % 2 === 0) putText("♪ tap anywhere for sound ♪", rows - 1, 0x6a6878, 99);
+
+    ctx.clearRect(0, 0, W, H);
+    ctx.font = FONT;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    let lastCol = -1;
+    for (let idx = 0; idx < cells; idx++) {
+      const c = chr[idx];
+      if (c === "") continue;
+      if (col[idx] !== lastCol) {
+        lastCol = col[idx];
+        ctx.fillStyle = "#" + lastCol.toString(16).padStart(6, "0");
+      }
+      const r = (idx / cols) | 0, cc = idx - r * cols;
+      // Chrome-heart particles get a subtle size boost while staying background-scale.
+      if (c === "♥" || c === "♡") {
+        ctx.save();
+        ctx.font = `bold ${fs * 1.28}px ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace`;
+        ctx.fillText(c, (cc + 0.5) * cw, (r + 0.5) * ch);
+        ctx.restore();
+        ctx.font = FONT;
+      } else {
+        ctx.fillText(c, (cc + 0.5) * cw, (r + 0.5) * ch);
+      }
+    }
+  }
+
+  let lastTime = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now; T += dt;
+    introT += dt * INTRO_SPEED;
+    if (!introDone && introT > INTRO_TOTAL + 0.05) introDone = true;
+    if (!dragging && autoRotate) angle += dt * 0.5;
+    render(T, dt);
+    requestAnimationFrame(frame);
+  }
+
+  window.addEventListener("resize", resize);
+  resize();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
